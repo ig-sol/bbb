@@ -93,6 +93,7 @@ render_stylesheet() {
     TEXT_COLOR="${TEXT_COLOR}" \
     HOTLINE="${HOTLINE}" \
     SUPPORT_EMAIL="${SUPPORT_EMAIL}" \
+    LOGO_URL="/branding/logo.png?v=$(sha256sum "${INSTALLED_THEME_DIR}/logo.png" | cut -c1-12)" \
     python3 - "${template_file}" "${output_file}" <<'PY'
 import os
 import sys
@@ -106,6 +107,7 @@ def css_string(value):
 
 
 replacements = {
+    "{{LOGO_URL}}": os.environ["LOGO_URL"],
     "{{PRIMARY_COLOR}}": os.environ["PRIMARY_COLOR"],
     "{{SECONDARY_COLOR}}": os.environ["SECONDARY_COLOR"],
     "{{BACKGROUND_COLOR}}": os.environ["BACKGROUND_COLOR"],
@@ -183,8 +185,12 @@ update_playback_page() {
     env \
     PLAYBACK_TITLE="${CENTER_NAME} - Xem lại bài giảng" \
     PLAYBACK_STYLE_URL="${PLAYBACK_STYLE_URL}" \
+    PLAYBACK_SCRIPT_URL="${PLAYBACK_SCRIPT_URL}" \
+    PLAYBACK_LOGO_URL="/branding/logo.png?v=$(sha256sum "${INSTALLED_THEME_DIR}/logo.png" | cut -c1-12)" \
+    PLAYBACK_ICON_URL="/branding/favicon.ico?v=$(sha256sum "${INSTALLED_THEME_DIR}/favicon.ico" | cut -c1-12)" \
     python3 - "${PLAYBACK_INDEX}" <<'PY'
 import os
+import json
 import re
 import sys
 from html import escape
@@ -193,6 +199,8 @@ from pathlib import Path
 path = Path(sys.argv[1])
 content = path.read_text(encoding="utf-8")
 title = escape(os.environ["PLAYBACK_TITLE"])
+content = re.sub(r'<html\b[^>]*>', '<html lang="vi">', content, count=1, flags=re.IGNORECASE)
+content = re.sub(r'<meta\b(?=[^>]*name="description")[^>]*>', '<meta name="description" content="Xem lại bài giảng Kotora">', content, count=1, flags=re.IGNORECASE)
 stylesheet = escape(os.environ["PLAYBACK_STYLE_URL"], quote=True)
 
 content = re.sub(
@@ -204,7 +212,7 @@ content = re.sub(
 )
 content = re.sub(
     r'<link\b(?=[^>]*\brel=["\']icon["\'])[^>]*>',
-    '<link rel="icon" href="/favicon.ico">',
+    f'<link rel="icon" href="{escape(os.environ["PLAYBACK_ICON_URL"], quote=True)}">',
     content,
     count=1,
     flags=re.IGNORECASE,
@@ -221,17 +229,31 @@ content = re.sub(
     content,
     flags=re.IGNORECASE,
 )
+content = re.sub(
+    r'<script\b(?=[^>]*\bid=["\']kotora-playback-enhancements["\'])[^>]*>.*?</script>',
+    "", content, flags=re.IGNORECASE | re.DOTALL,
+)
+script_link = (
+    f'<script id="kotora-playback-enhancements" defer src="{escape(os.environ["PLAYBACK_SCRIPT_URL"], quote=True)}" '
+    f'data-logo="{escape(os.environ["PLAYBACK_LOGO_URL"], quote=True)}"></script>'
+)
 theme_link = (
     f'<link id="edura-playback-theme" rel="stylesheet" href="{stylesheet}">'
 )
 content = re.sub(
     r"</head>",
-    f"\n{theme_link}\n</head>",
+    f"\n{theme_link}\n{script_link}\n</head>",
     content,
     count=1,
     flags=re.IGNORECASE,
 )
 path.write_text(content, encoding="utf-8")
+manifest = path.with_name("manifest.json")
+if manifest.exists():
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data.update(short_name="Kotora", name=os.environ["PLAYBACK_TITLE"])
+    data["icons"] = [{"src": os.environ["PLAYBACK_ICON_URL"], "sizes": "16x16 32x32 48x48 64x64", "type": "image/x-icon"}]
+    manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
@@ -463,6 +485,7 @@ for required_file in \
     branding.json \
     custom.css.template \
     playback.css.template \
+    playback.js \
     locale-overrides.json \
     favicon.ico \
     logo.png \
@@ -478,6 +501,7 @@ if [[ "${RUNNING_INSTALLED}" == false ]]; then
     install -m 0644 "${SOURCE_THEME_DIR}/branding.json" "${INSTALLED_THEME_DIR}/branding.json"
     install -m 0644 "${SOURCE_THEME_DIR}/custom.css.template" "${INSTALLED_THEME_DIR}/custom.css.template"
     install -m 0644 "${SOURCE_THEME_DIR}/playback.css.template" "${INSTALLED_THEME_DIR}/playback.css.template"
+    install -m 0644 "${SOURCE_THEME_DIR}/playback.js" "${INSTALLED_THEME_DIR}/playback.js"
     install -m 0644 "${SOURCE_THEME_DIR}/locale-overrides.json" "${INSTALLED_THEME_DIR}/locale-overrides.json"
     install -m 0644 "${SOURCE_THEME_DIR}/favicon.ico" "${INSTALLED_THEME_DIR}/favicon.ico"
     install -m 0644 "${SOURCE_THEME_DIR}/logo.png" "${INSTALLED_THEME_DIR}/logo.png"
@@ -549,6 +573,10 @@ PLAYBACK_STYLE_VERSION="$(sha256sum "${temporary_playback_css}" | awk '{print su
 readonly PLAYBACK_STYLE_VERSION
 PLAYBACK_STYLE_URL="https://${BBB_DOMAIN}/branding/playback.css?v=${PLAYBACK_STYLE_VERSION}"
 readonly PLAYBACK_STYLE_URL
+PLAYBACK_SCRIPT_VERSION="$(sha256sum "${INSTALLED_THEME_DIR}/playback.js" | cut -c1-12)"
+PLAYBACK_SCRIPT_URL="/branding/playback-${PLAYBACK_SCRIPT_VERSION}.js"
+readonly PLAYBACK_SCRIPT_URL
+install -m 0644 "${INSTALLED_THEME_DIR}/playback.js" "${WEB_ROOT}/playback-${PLAYBACK_SCRIPT_VERSION}.js"
 
 install -m 0644 "${temporary_css}" "${WEB_ROOT}/custom.css"
 install -m 0644 "${temporary_playback_css}" "${WEB_ROOT}/playback.css"
@@ -594,6 +622,7 @@ yq eval --inplace '
 update_web_properties
 update_locale
 update_playback_page
+if [[ -f "${PLAYBACK_INDEX}" ]]; then gzip -c "${PLAYBACK_INDEX}" > "${PLAYBACK_INDEX}.gz"; fi
 install_apply_config_hook
 
 nginx -t
