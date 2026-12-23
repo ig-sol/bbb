@@ -34,7 +34,7 @@ sudo apt install -y \
 
 # Clone repo này
 cd /opt
-git clone git@github.com:bluestardn/bbb.git
+git clone git@github.com:ig-sol/bbb.git
 cd bbb
 ```
 
@@ -110,7 +110,7 @@ sudo apt install coturn -y
 # Xem file cấu hình mẫu: config/turnserver.conf
 ```
 
-### Bước 5 — Áp dụng Custom Theme
+### Bước 5 — Áp dụng Custom Theme & HTML5 Client Fix
 
 ```bash
 # Cập nhật theme/branding.json trước khi chạy.
@@ -123,7 +123,11 @@ Script yêu cầu `bbb-conf`, `jq`, `yq`, `gzip`, `nginx`, `python3` và
 gói BBB.
 
 Script này sẽ:
-- Cài logo, favicon và CSS thương hiệu vào đường dẫn web ổn định.
+- Cài logo, favicon, CSS thương hiệu và `external-media-fix.js` vào đường dẫn
+  web ổn định (`/branding/`).
+- Chèn `external-media-fix.js` vào `/usr/share/bigbluebutton/html5-client/index.html`
+  (và cập nhật `index.html.gz` nếu có) để sửa lỗi file nghe/video (`.mp3`/`.mp4`)
+  không tự phát lại lần 2 sau khi chạy hết lần 1 trên điện thoại iOS/Android.
 - Dùng `theme/slide-1.png` làm slide mở đầu mặc định của phòng mới.
 - Cập nhật tên và copyright của HTML5 client.
 - Áp dụng logo, favicon, màu sắc và tiêu đề cho phòng học trực tuyến.
@@ -135,7 +139,8 @@ Script này sẽ:
   thất bại.
 - Hiển thị hotline/email hỗ trợ trong welcome footer.
 - Merge cấu hình vào `/etc/bigbluebutton` mà không xóa override hiện có.
-- Tự đăng ký hook để áp dụng lại theme sau khi nâng cấp BBB.
+- Tự đăng ký hook `/etc/bigbluebutton/bbb-conf/apply-config.sh` để tự động áp
+  dụng lại theme và script fix sau khi nâng cấp BBB.
 
 Theme sử dụng logo phía server. Ứng dụng tạo meeting không cần truyền thêm
 tham số `logo`, tránh hiển thị trùng logo trong phòng học.
@@ -155,25 +160,28 @@ Locale mặc định của HTML5 client được đặt thành `vi-VN`. Các chu
 trong `theme/locale-overrides.json`. Script lưu bản locale trước khi chỉnh sửa
 để `remove-theme.sh` có thể khôi phục.
 
-Kiểm tra theme:
+Kiểm tra theme và client fix:
 
 ```bash
 sudo nginx -t
 sudo bbb-conf --check
 curl -I https://bbb.your-domain.com/branding/custom.css
+curl -I https://bbb.your-domain.com/branding/external-media-fix.js
 curl -I https://bbb.your-domain.com/branding/playback.css
 curl -I https://bbb.your-domain.com/logo.png
 curl -I https://bbb.your-domain.com/favicon.ico
 curl -I https://bbb.your-domain.com/branding/slide-1.png
+grep -n "edura-external-media-fix" /usr/share/bigbluebutton/html5-client/index.html
 ```
 
 Kiểm tra thủ công sau khi áp dụng:
 
 1. Tạo meeting mới và xác nhận chỉ hiển thị một logo Edura cùng slide mở đầu.
-2. Mở link phòng không hợp lệ để kiểm tra thông báo và hotline.
-3. Kết thúc meeting và kiểm tra màn hình chuyển về LMS.
-4. Mở recording đã publish để kiểm tra playback.
-5. Mở URL playback với recording ID không tồn tại để kiểm tra trạng thái lỗi.
+2. Chia sẻ 1 file `.mp3` qua *Share an external video*, phát hết lần 1 rồi bấm Play lại lần 2 trên máy giáo viên → xác nhận điện thoại iOS & Android tự phát lại mà không cần kéo thanh thời gian.
+3. Mở link phòng không hợp lệ để kiểm tra thông báo và hotline.
+4. Kết thúc meeting và kiểm tra màn hình chuyển về LMS.
+5. Mở recording đã publish để kiểm tra playback.
+6. Mở URL playback với recording ID không tồn tại để kiểm tra trạng thái lỗi.
 
 Meeting đã tạo trước khi áp dụng có thể giữ welcome message hoặc tham số
 branding cũ. Hãy tạo meeting ID mới khi kiểm tra.
@@ -235,6 +243,100 @@ sudo bbb-conf --restart
 
 ---
 
+## Quy trình chỉnh sửa & triển khai
+
+### 1. Chỉnh sửa tùy biến (trên máy dev)
+
+Toàn bộ tùy biến giao diện, ngôn ngữ và client fix đều quản lý tập trung trong
+repo `git@github.com:ig-sol/bbb.git` (không sửa trực tiếp source core BBB):
+
+- Branding (tên, màu, hotline, email): `theme/branding.json`
+- CSS phòng học / trang xem lại: `theme/custom.css.template`, `theme/playback.css.template`
+- Chuỗi Việt hóa bổ sung: `theme/locale-overrides.json`
+- Fix replay file audio/video (`.mp3`/`.mp4`) lần 2 trên mobile: `theme/external-media-fix.js`
+- Script áp dụng / gỡ bỏ: `scripts/apply-theme.sh`, `scripts/remove-theme.sh`
+
+Sau khi chỉnh sửa, chạy kiểm thử trước khi commit & push lên nhánh `main`:
+
+```bash
+bash tests/external-media-fix-test.sh
+bash tests/recording-worker-test.sh
+```
+
+### 2. Cập nhật lên server BBB đang chạy (ví dụ `online.kotora.edu.vn`, `online2.kotora.edu.vn`)
+
+SSH vào từng server BBB và pull bản mới nhất từ `main`:
+
+```bash
+cd /opt/bbb
+git pull origin main
+```
+
+- **Trường hợp đang có lớp học (không muốn đá học viên ra khỏi phòng):** áp dụng
+  các file tĩnh (CSS, JS fix, `index.html`, locale) và reload Nginx mà không
+  restart BBB:
+
+```bash
+sudo bash scripts/apply-theme.sh --no-restart
+```
+
+  Học viên đang ở trong phòng chỉ cần tải lại trang (hoặc vào phòng mới) là nhận
+  ngay `external-media-fix.js` mới.
+
+- **Trường hợp ngoài giờ học (hoặc có thay đổi `bbb-html5.yml` / `bbb-web.properties`):**
+  chạy đầy đủ kèm restart BBB:
+
+```bash
+sudo bash scripts/apply-theme.sh
+```
+
+Kiểm tra nhanh sau khi cập nhật:
+
+```bash
+sudo nginx -t
+curl -I https://$(hostname -f)/branding/external-media-fix.js
+grep -n "edura-external-media-fix" /usr/share/bigbluebutton/html5-client/index.html
+```
+
+> 📌 **Lưu ý khi nâng cấp BBB (`apt upgrade`):** `apply-theme.sh` đã đăng ký hook
+> trong `/etc/bigbluebutton/bbb-conf/apply-config.sh` nên khi nâng cấp BBB hoặc
+> chạy `bbb-conf --restart`, theme và `external-media-fix.js` sẽ tự động được áp
+> dụng lại. Nếu muốn gỡ hoàn toàn để quay về BBB mặc định, chạy
+> `sudo bash scripts/remove-theme.sh`.
+
+### 3. Khi dựng một server BBB mới và pull repo về
+
+Sau khi cài đặt xong BigBlueButton 3.0 (Bước 1–3 ở trên), chạy lần lượt:
+
+```bash
+# 1. Clone repo về /opt/bbb
+cd /opt
+git clone git@github.com:ig-sol/bbb.git
+cd /opt/bbb
+
+# 2. Kiểm tra/chỉnh sửa thông tin trung tâm nếu cần
+nano theme/branding.json
+
+# 3. Áp dụng toàn bộ theme, tiếng Việt, slide mặc định và external-media-fix.js
+sudo bash scripts/apply-theme.sh
+
+# 4. (Nếu server có backup recording lên Google Drive)
+#    Tạo config/.env + config/rclone.conf rồi cài worker:
+sudo install -o bigbluebutton -g bigbluebutton -m 0640 \
+  config/.env.example /opt/bbb/config/.env
+sudoedit /opt/bbb/config/.env
+sudo bash scripts/install-recording-worker.sh
+
+# 5. Kiểm tra hệ thống
+sudo nginx -t
+sudo bbb-conf --check
+sudo bbb-conf --secret
+curl -I https://bbb.your-domain.com/branding/custom.css
+curl -I https://bbb.your-domain.com/branding/external-media-fix.js
+```
+
+---
+
 ## Cấu trúc thư mục
 
 ```
@@ -254,6 +356,7 @@ bbb/
 │   ├── favicon.ico            # Favicon
 │   ├── slide-1.png            # Slide mở đầu mặc định
 │   ├── custom.css.template    # CSS template giao diện
+│   ├── external-media-fix.js  # Fix replay file audio/video lần 2 trên mobile
 │   ├── playback.css.template  # CSS template trang xem lại bản ghi
 │   ├── locale-overrides.json  # Chuỗi tiếng Việt bổ sung
 │   └── branding.json          # Tên, màu sắc, hotline
@@ -266,6 +369,9 @@ bbb/
 │   ├── backup-config.sh       # Backup cấu hình BBB
 │   ├── test-api.sh            # Script test API nhanh
 │   └── healthcheck.sh         # Kiểm tra trạng thái server
+├── tests/
+│   ├── external-media-fix-test.sh
+│   └── recording-worker-test.sh
 └── docs/
     ├── THEME.md               # Chi tiết theme, trạng thái lỗi và playback
     ├── NAT-SETUP.md           # Hướng dẫn chi tiết NAT

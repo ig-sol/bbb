@@ -13,6 +13,8 @@ readonly HTML5_CONFIG="/etc/bigbluebutton/bbb-html5.yml"
 readonly WEB_CONFIG="/etc/bigbluebutton/bbb-web.properties"
 readonly LOCALE_FILE="/usr/share/bigbluebutton/html5-client/locales/vi_VN.json"
 readonly LOCALE_GZIP="${LOCALE_FILE}.gz"
+readonly HTML5_INDEX="/usr/share/bigbluebutton/html5-client/index.html"
+readonly HTML5_INDEX_GZIP="${HTML5_INDEX}.gz"
 readonly NGINX_CONFIG="/etc/bigbluebutton/nginx/edura-branding.nginx"
 readonly APPLY_CONFIG="/etc/bigbluebutton/bbb-conf/apply-config.sh"
 readonly STATE_FILE="${INSTALL_ROOT}/previous-config.json"
@@ -22,6 +24,8 @@ readonly PLAYBACK_INDEX="${PLAYBACK_ROOT}/index.html"
 readonly PLAYBACK_STATE="${INSTALL_ROOT}/previous-playback.json"
 readonly LOCALE_STATE="${INSTALL_ROOT}/previous-vi_VN.json"
 readonly LOCALE_GZIP_STATE="${INSTALL_ROOT}/previous-vi_VN.json.gz"
+readonly HTML5_INDEX_STATE="${INSTALL_ROOT}/previous-html5-index.html"
+readonly HTML5_INDEX_GZIP_STATE="${INSTALL_ROOT}/previous-html5-index.html.gz"
 readonly MARKER_START="# BEGIN EDURA BBB THEME"
 readonly MARKER_END="# END EDURA BBB THEME"
 
@@ -441,6 +445,64 @@ PY
     rm -f "${temporary_locale_gzip}"
 }
 
+capture_previous_html5_index() {
+    if [[ ! -f "${HTML5_INDEX_STATE}" && -f "${HTML5_INDEX}" ]]; then
+        install -m 0644 "${HTML5_INDEX}" "${HTML5_INDEX_STATE}"
+    fi
+
+    if [[ ! -f "${HTML5_INDEX_GZIP_STATE}" && -f "${HTML5_INDEX_GZIP}" ]]; then
+        install -m 0644 "${HTML5_INDEX_GZIP}" "${HTML5_INDEX_GZIP_STATE}"
+    fi
+}
+
+update_html5_index() {
+    local temporary_index_gzip
+
+    [[ -f "${HTML5_INDEX}" ]] || fail "Missing BigBlueButton HTML5 index.html."
+
+    env \
+    EXTERNAL_MEDIA_FIX_URL="${EXTERNAL_MEDIA_FIX_URL}" \
+    python3 - "${HTML5_INDEX}" <<'PY'
+import os
+import re
+import sys
+from html import escape
+from pathlib import Path
+
+path = Path(sys.argv[1])
+content = path.read_text(encoding="utf-8")
+script_url = escape(os.environ["EXTERNAL_MEDIA_FIX_URL"], quote=True)
+
+content = re.sub(
+    r'[ \t\r\n]*<script\b(?=[^>]*\bid=["\']edura-external-media-fix["\'])[^>]*></script>',
+    "",
+    content,
+    flags=re.IGNORECASE,
+)
+script_tag = (
+    f'<script id="edura-external-media-fix" defer src="{script_url}"></script>'
+)
+if not re.search(r"</head>", content, flags=re.IGNORECASE):
+    raise SystemExit("Missing </head> tag in BigBlueButton HTML5 index.html.")
+
+content = re.sub(
+    r"</head>",
+    f"\n{script_tag}\n</head>",
+    content,
+    count=1,
+    flags=re.IGNORECASE,
+)
+path.write_text(content, encoding="utf-8")
+PY
+
+    if [[ -f "${HTML5_INDEX_GZIP}" ]]; then
+        temporary_index_gzip="$(mktemp)"
+        gzip -c -9 "${HTML5_INDEX}" >"${temporary_index_gzip}"
+        install -m 0644 "${temporary_index_gzip}" "${HTML5_INDEX_GZIP}"
+        rm -f "${temporary_index_gzip}"
+    fi
+}
+
 install_apply_config_hook() {
     python3 - "${APPLY_CONFIG}" "${MARKER_START}" "${MARKER_END}" <<'PY'
 import sys
@@ -484,6 +546,7 @@ done
 for required_file in \
     branding.json \
     custom.css.template \
+    external-media-fix.js \
     playback.css.template \
     playback.js \
     locale-overrides.json \
@@ -500,6 +563,7 @@ touch "${HTML5_CONFIG}" "${WEB_CONFIG}"
 if [[ "${RUNNING_INSTALLED}" == false ]]; then
     install -m 0644 "${SOURCE_THEME_DIR}/branding.json" "${INSTALLED_THEME_DIR}/branding.json"
     install -m 0644 "${SOURCE_THEME_DIR}/custom.css.template" "${INSTALLED_THEME_DIR}/custom.css.template"
+    install -m 0644 "${SOURCE_THEME_DIR}/external-media-fix.js" "${INSTALLED_THEME_DIR}/external-media-fix.js"
     install -m 0644 "${SOURCE_THEME_DIR}/playback.css.template" "${INSTALLED_THEME_DIR}/playback.css.template"
     install -m 0644 "${SOURCE_THEME_DIR}/playback.js" "${INSTALLED_THEME_DIR}/playback.js"
     install -m 0644 "${SOURCE_THEME_DIR}/locale-overrides.json" "${INSTALLED_THEME_DIR}/locale-overrides.json"
@@ -513,6 +577,7 @@ capture_previous_config
 capture_previous_default_presentation
 capture_previous_playback
 capture_previous_locale
+capture_previous_html5_index
 
 CENTER_NAME="$(read_branding_value '.center_name')"
 readonly CENTER_NAME
@@ -577,9 +642,14 @@ PLAYBACK_SCRIPT_VERSION="$(sha256sum "${INSTALLED_THEME_DIR}/playback.js" | cut 
 PLAYBACK_SCRIPT_URL="/branding/playback-${PLAYBACK_SCRIPT_VERSION}.js"
 readonly PLAYBACK_SCRIPT_URL
 install -m 0644 "${INSTALLED_THEME_DIR}/playback.js" "${WEB_ROOT}/playback-${PLAYBACK_SCRIPT_VERSION}.js"
+EXTERNAL_MEDIA_FIX_VERSION="$(sha256sum "${INSTALLED_THEME_DIR}/external-media-fix.js" | awk '{print substr($1, 1, 12)}')"
+readonly EXTERNAL_MEDIA_FIX_VERSION
+EXTERNAL_MEDIA_FIX_URL="/branding/external-media-fix.js?v=${EXTERNAL_MEDIA_FIX_VERSION}"
+readonly EXTERNAL_MEDIA_FIX_URL
 
 install -m 0644 "${temporary_css}" "${WEB_ROOT}/custom.css"
 install -m 0644 "${temporary_playback_css}" "${WEB_ROOT}/playback.css"
+install -m 0644 "${INSTALLED_THEME_DIR}/external-media-fix.js" "${WEB_ROOT}/external-media-fix.js"
 install -m 0644 "${INSTALLED_THEME_DIR}/favicon.ico" "${WEB_ROOT}/favicon.ico"
 install -m 0644 "${INSTALLED_THEME_DIR}/logo.png" "${WEB_ROOT}/logo.png"
 install -m 0644 "${INSTALLED_THEME_DIR}/slide-1.png" "${WEB_ROOT}/slide-1.png"
@@ -621,6 +691,7 @@ yq eval --inplace '
 
 update_web_properties
 update_locale
+update_html5_index
 update_playback_page
 if [[ -f "${PLAYBACK_INDEX}" ]]; then gzip -c "${PLAYBACK_INDEX}" > "${PLAYBACK_INDEX}.gz"; fi
 install_apply_config_hook
@@ -629,6 +700,8 @@ nginx -t
 
 if [[ "${NO_RESTART}" == false ]]; then
     bbb-conf --restart
+elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
+    systemctl reload nginx
 fi
 
 printf 'Applied the %s theme for %s.\n' "${CENTER_NAME}" "${BBB_DOMAIN}"

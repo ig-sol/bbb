@@ -8,6 +8,8 @@ readonly HTML5_CONFIG="/etc/bigbluebutton/bbb-html5.yml"
 readonly WEB_CONFIG="/etc/bigbluebutton/bbb-web.properties"
 readonly HTML5_LOCALE="/usr/share/bigbluebutton/html5-client/locales/vi_VN.json"
 readonly HTML5_LOCALE_GZIP="${HTML5_LOCALE}.gz"
+readonly HTML5_INDEX="/usr/share/bigbluebutton/html5-client/index.html"
+readonly HTML5_INDEX_GZIP="${HTML5_INDEX}.gz"
 readonly NGINX_CONFIG="/etc/bigbluebutton/nginx/edura-branding.nginx"
 readonly APPLY_CONFIG="/etc/bigbluebutton/bbb-conf/apply-config.sh"
 readonly STATE_FILE="${INSTALL_ROOT}/previous-config.json"
@@ -17,6 +19,8 @@ readonly PLAYBACK_INDEX="${PLAYBACK_ROOT}/index.html"
 readonly PLAYBACK_STATE="${INSTALL_ROOT}/previous-playback.json"
 readonly LOCALE_STATE="${INSTALL_ROOT}/previous-vi_VN.json"
 readonly LOCALE_GZIP_STATE="${INSTALL_ROOT}/previous-vi_VN.json.gz"
+readonly HTML5_INDEX_STATE="${INSTALL_ROOT}/previous-html5-index.html"
+readonly HTML5_INDEX_GZIP_STATE="${INSTALL_ROOT}/previous-html5-index.html.gz"
 readonly MARKER_START="# BEGIN EDURA BBB THEME"
 readonly MARKER_END="# END EDURA BBB THEME"
 
@@ -34,7 +38,7 @@ if [[ "${EUID}" -ne 0 ]]; then
     exit 1
 fi
 
-for command_name in jq nginx python3 yq; do
+for command_name in gzip jq nginx python3 yq; do
     if ! command -v "${command_name}" >/dev/null 2>&1; then
         printf 'Error: required command not found: %s\n' "${command_name}" >&2
         exit 1
@@ -90,6 +94,46 @@ restore_locale() {
         install -m 0644 "${LOCALE_GZIP_STATE}" "${HTML5_LOCALE_GZIP}"
     else
         rm -f "${HTML5_LOCALE_GZIP}"
+    fi
+}
+
+restore_html5_index() {
+    local temporary_index_gzip
+
+    if [[ -f "${HTML5_INDEX_STATE}" ]]; then
+        install -m 0644 "${HTML5_INDEX_STATE}" "${HTML5_INDEX}"
+
+        if [[ -f "${HTML5_INDEX_GZIP_STATE}" ]]; then
+            install -m 0644 "${HTML5_INDEX_GZIP_STATE}" "${HTML5_INDEX_GZIP}"
+        else
+            rm -f "${HTML5_INDEX_GZIP}"
+        fi
+        return
+    fi
+
+    [[ -f "${HTML5_INDEX}" ]] || return
+
+    python3 - "${HTML5_INDEX}" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+content = path.read_text(encoding="utf-8")
+content = re.sub(
+    r'[ \t\r\n]*<script\b(?=[^>]*\bid=["\']edura-external-media-fix["\'])[^>]*></script>',
+    "",
+    content,
+    flags=re.IGNORECASE,
+)
+path.write_text(content, encoding="utf-8")
+PY
+
+    if [[ -f "${HTML5_INDEX_GZIP}" ]]; then
+        temporary_index_gzip="$(mktemp)"
+        gzip -c -9 "${HTML5_INDEX}" >"${temporary_index_gzip}"
+        install -m 0644 "${temporary_index_gzip}" "${HTML5_INDEX_GZIP}"
+        rm -f "${temporary_index_gzip}"
     fi
 }
 
@@ -263,6 +307,7 @@ fi
 
 restore_playback_page
 restore_locale
+restore_html5_index
 
 if [[ -f "${APPLY_CONFIG}" ]]; then
     python3 - "${APPLY_CONFIG}" "${MARKER_START}" "${MARKER_END}" <<'PY'
@@ -286,6 +331,7 @@ fi
 rm -f \
     "${NGINX_CONFIG}" \
     "${WEB_ROOT}/custom.css" \
+    "${WEB_ROOT}/external-media-fix.js" \
     "${WEB_ROOT}/playback.css" \
     "${WEB_ROOT}/favicon.ico" \
     "${WEB_ROOT}/logo.png" \
