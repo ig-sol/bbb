@@ -10,11 +10,11 @@ Cập nhật `theme/branding.json` trước khi áp dụng:
 
 ```json
 {
-  "center_name": "Edura",
-  "client_title": "Edura - Phòng học trực tuyến",
-  "copyright": "© 2026 Edura",
+  "center_name": "Kotora",
+  "client_title": "Kotora - Phòng học trực tuyến",
+  "copyright": "© 2026 Kotora",
   "hotline": "0886026996",
-  "support_email": "cskh@edura.vn",
+  "support_email": "support@kotora.edu.vn",
   "colors": {
     "primary": "#dc2626",
     "secondary": "#991b1b",
