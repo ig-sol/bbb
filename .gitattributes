@@ -1,0 +1,2 @@
+client/kotora.patch whitespace=-blank-at-eol,-space-before-tab
+client/release/** -diff -text

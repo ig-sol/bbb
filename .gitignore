@@ -5,3 +5,5 @@ gdrive-service-account.json
 .idea/
 *.bak
 *.local
+
+/build/

@@ -1,8 +1,8 @@
-# BigBlueButton — VKU Center Deployment
+# BigBlueButton — Kotora Deployment
 
-Bộ công cụ triển khai & tùy biến BigBlueButton cho hệ thống LMS VKU Center.
+Bộ công cụ triển khai & tùy biến BigBlueButton cho hệ thống LMS Kotora.
 
-> **Mục tiêu:** Clone repo này về máy Ubuntu mới tinh → chạy theo hướng dẫn → có ngay server BBB với theme riêng, sẵn sàng tích hợp LMS.
+> Xem [hướng dẫn cài phòng học Kotora](docs/CLASSROOM.md) để triển khai đầy đủ client, giao diện và trang bản ghi sau khi cài BBB 3.0.
 
 ---
 
@@ -30,7 +30,7 @@ sudo apt update && sudo apt upgrade -y
 # Cài các gói cần thiết
 sudo apt install -y \
   git curl wget gnupg apt-transport-https ca-certificates \
-  jq yq gzip
+  jq python3 gzip
 
 # Clone repo này
 cd /opt
@@ -44,12 +44,12 @@ Sử dụng script cài đặt chính thức của BBB. Thay `bbb.your-domain.co
 
 ```bash
 # Tải và chạy script cài đặt BBB 3.0
-# -v noble-300: version BBB 3.0 trên Ubuntu 24.04 (noble) hoặc jammy-300 cho Ubuntu 22.04
+# -v jammy-300 cho Ubuntu 22.04 LTS
 # -s: domain
 # -e: email cho Let's Encrypt SSL
 # -g: cài Greenlight (trang quản trị mặc định, tùy chọn)
 
-wget -qO- https://raw.githubusercontent.com/bigbluebutton/bbb-install/v3.0.x-release/bbb-install.sh | bash -s -- \
+wget -qO- https://raw.githubusercontent.com/bigbluebutton/bbb-install/v3.0.x-release/bbb-install.sh | sudo bash -s -- \
   -v jammy-300 \
   -s bbb.your-domain.com \
   -e admin@your-domain.com \
@@ -115,10 +115,10 @@ sudo apt install coturn -y
 ```bash
 # Cập nhật theme/branding.json trước khi chạy.
 cd /opt/bbb
-sudo bash scripts/apply-theme.sh
+sudo bash scripts/install-classroom.sh
 ```
 
-Script yêu cầu `bbb-conf`, `jq`, `yq`, `gzip`, `nginx`, `python3` và
+Script yêu cầu `bbb-conf`, `jq`, `mikefarah/yq v4`, `gzip`, `nginx`, `python3` và
 `sha256sum`. Các công cụ này đã được cài ở bước chuẩn bị hệ thống hoặc đi kèm
 gói BBB.
 
@@ -248,8 +248,10 @@ sudo bbb-conf --restart
 ### 1. Chỉnh sửa tùy biến (trên máy dev)
 
 Toàn bộ tùy biến giao diện, ngôn ngữ và client fix đều quản lý tập trung trong
-repo `git@github.com:ig-sol/bbb.git` (không sửa trực tiếp source core BBB):
+repo `git@github.com:ig-sol/bbb.git`:
 
+- Mã nguồn sửa client và bản chạy sẵn nằm trong `client/kotora.patch` và `client/release/`.
+- Cửa sổ camera nổi và chat di động nằm trong `theme/presenter-pip.js` và `theme/mobile-chat.css`.
 - Branding (tên, màu, hotline, email): `theme/branding.json`
 - CSS phòng học / trang xem lại: `theme/custom.css.template`, `theme/playback.css.template`
 - Chuỗi Việt hóa bổ sung: `theme/locale-overrides.json`
@@ -259,6 +261,7 @@ repo `git@github.com:ig-sol/bbb.git` (không sửa trực tiếp source core BBB
 Sau khi chỉnh sửa, chạy kiểm thử trước khi commit & push lên nhánh `main`:
 
 ```bash
+bash tests/classroom-install.sh
 bash tests/external-media-fix-test.sh
 bash tests/recording-worker-test.sh
 ```
@@ -272,7 +275,7 @@ cd /opt/bbb
 git pull origin main
 ```
 
-- **Trường hợp đang có lớp học (không muốn đá học viên ra khỏi phòng):** áp dụng
+- **Trường hợp đang có lớp học (không muốn đá học viên ra khỏi phòng):** chỉ cập nhật theme trên máy đã cài client, áp dụng
   các file tĩnh (CSS, JS fix, `index.html`, locale) và reload Nginx mà không
   restart BBB:
 
@@ -287,7 +290,7 @@ sudo bash scripts/apply-theme.sh --no-restart
   chạy đầy đủ kèm restart BBB:
 
 ```bash
-sudo bash scripts/apply-theme.sh
+sudo bash scripts/install-classroom.sh
 ```
 
 Kiểm tra nhanh sau khi cập nhật:
@@ -317,8 +320,8 @@ cd /opt/bbb
 # 2. Kiểm tra/chỉnh sửa thông tin trung tâm nếu cần
 nano theme/branding.json
 
-# 3. Áp dụng toàn bộ theme, tiếng Việt, slide mặc định và external-media-fix.js
-sudo bash scripts/apply-theme.sh
+# 3. Cài client Kotora, theme, bản ghi và cấu hình phòng học
+sudo bash scripts/install-classroom.sh
 
 # 4. (Nếu server có backup recording lên Google Drive)
 #    Tạo config/.env + config/rclone.conf rồi cài worker:

@@ -573,6 +573,17 @@ if [[ "${RUNNING_INSTALLED}" == false ]]; then
     install -m 0755 "${BASH_SOURCE[0]}" "${INSTALL_ROOT}/apply-theme.sh"
 fi
 
+if [[ "${RUNNING_INSTALLED}" == false && -n "${BBB_CLASSROOM_RELEASE:-}" ]]; then
+    install -d -m 0755 "${INSTALL_ROOT}/release"
+    install -m 0644 "${BBB_CLASSROOM_RELEASE}"/* "${INSTALL_ROOT}/release/"
+    install -m 0644 "${REPO_ROOT}/client/install.py" "${INSTALL_ROOT}/install.py"
+fi
+if [[ "${RUNNING_INSTALLED}" == false && -f "${INSTALL_ROOT}/install.py" ]]; then
+    for file in mobile-chat.css presenter-pip.js site-icon.png; do
+        install -m 0644 "${SOURCE_THEME_DIR}/$file" "${INSTALLED_THEME_DIR}/$file"
+    done
+fi
+
 capture_previous_config
 capture_previous_default_presentation
 capture_previous_playback
@@ -690,8 +701,12 @@ yq eval --inplace '
 ' "${HTML5_CONFIG}"
 
 update_web_properties
-update_locale
-update_html5_index
+if [[ -f "${INSTALL_ROOT}/install.py" ]]; then
+    python3 "${INSTALL_ROOT}/install.py" "$(dirname "${HTML5_INDEX}")" "${WEB_ROOT}" "${INSTALL_ROOT}"
+else
+    update_locale
+    update_html5_index
+fi
 update_playback_page
 if [[ -f "${PLAYBACK_INDEX}" ]]; then gzip -c "${PLAYBACK_INDEX}" > "${PLAYBACK_INDEX}.gz"; fi
 install_apply_config_hook

@@ -1,0 +1,8 @@
+location = /html5client/ {
+    root /usr/share/bigbluebutton/html5-client;
+    try_files /index.html =404;
+
+    expires -1;
+    add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+    add_header Pragma "no-cache" always;
+}
