@@ -1,0 +1,41 @@
+public:
+  media:
+    sipjsHackViaWs: true
+  app:
+    audioCaptions:
+      enabled: false
+      mobile: true
+      provider: webspeech
+      language:
+        available:
+          - en-US
+          - ja-JP
+          - vi-VN
+        defaultSelectLocale: true
+        locale: vi-VN
+        forceLocale: false
+    emojiRain:
+      enabled: true
+    defaultSettings:
+      application:
+        pushToTalkEnabled: true
+        overrideLocale: vi-VN
+        fallbackLocale: en
+    breakouts:
+      allowUserChooseRoomByDefault: true
+      captureWhiteboardByDefault: true
+      captureSharedNotesByDefault: true
+      sendInvitationToAssignedModeratorsByDefault: true
+      offerRecordingForBreakouts: false
+      recordRoomByDefault: false
+  whiteboard:
+    allowInfiniteWhiteboard: true
+  chat:
+    privateMessageReadFeedback:
+      enabled: true
+    emojiPicker:
+      enable: true
+  timer:
+    enabled: true
+    music:
+      enabled: true

@@ -307,6 +307,15 @@ fi
 
 restore_playback_page
 restore_locale
+if [[ -f "${INSTALL_ROOT}/previous-vi.json" ]]; then
+    install -m 0644 "${INSTALL_ROOT}/previous-vi.json" "${HTML5_LOCALE%/*}/vi.json"
+    gzip -c "${HTML5_LOCALE%/*}/vi.json" > "${HTML5_LOCALE%/*}/vi.json.gz"
+fi
+for file in html5-index-no-cache.nginx prejoin-lms.nginx; do
+    if [[ -f "${INSTALL_ROOT}/added-$file" ]]; then
+        rm -f "/etc/bigbluebutton/nginx/$file"
+    fi
+done
 restore_html5_index
 
 if [[ -f "${APPLY_CONFIG}" ]]; then

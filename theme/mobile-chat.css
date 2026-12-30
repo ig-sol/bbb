@@ -1,0 +1,22 @@
+/* Keep the mobile chat clear of the classroom controls. */
+#layout:has([data-test="mobileClassroomControls"]) > div:has(> div > [data-test="chatTitle"]) {
+  position: absolute !important;
+  inset: auto max(10px, env(safe-area-inset-right)) calc(82px + env(safe-area-inset-bottom)) auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: min(82%, 310px) !important;
+  height: min(35%, 300px) !important;
+  border-radius: 14px;
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 6px 28px #00132e40, 0 0 0 1px #94a3b855;
+}
+
+@media (orientation: landscape) {
+  #layout:has([data-test="mobileClassroomControls"]) > div:has(> div > [data-test="chatTitle"]) {
+    right: calc(66px + env(safe-area-inset-right)) !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    width: clamp(248px, 36%, 334px) !important;
+    height: min(70%, 304px) !important;
+  }
+}
