@@ -251,6 +251,7 @@ Toàn bộ tùy biến giao diện, ngôn ngữ và client fix đều quản lý
 repo `git@github.com:ig-sol/bbb.git`:
 
 - Mã nguồn sửa client và bản chạy sẵn nằm trong `client/kotora.patch` và `client/release/`.
+- Plugin vẽ chú thích trên Screen Share nằm trong `plugins/screenshare-annotation/` và bản build sẵn trong `plugins-release/screenshare-annotation/` (xem [docs/SCREENSHARE-ANNOTATION.md](docs/SCREENSHARE-ANNOTATION.md)).
 - Cửa sổ camera nổi và chat di động nằm trong `theme/presenter-pip.js` và `theme/mobile-chat.css`.
 - Branding (tên, màu, hotline, email): `theme/branding.json`
 - CSS phòng học / trang xem lại: `theme/custom.css.template`, `theme/playback.css.template`

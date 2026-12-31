@@ -1,0 +1,23 @@
+{
+  "requiredSdkVersion": "~0.0.104",
+  "name": "KotoraScreenshareAnnotation",
+  "version": "1.0.0",
+  "javascriptEntrypointUrl": "KotoraScreenshareAnnotation.js",
+  "loggerSettings": {
+    "console": {
+      "level": "warn"
+    }
+  },
+  "dataChannels": [
+    {
+      "name": "screenshare-annotation",
+      "pushPermission": [
+        "presenter"
+      ],
+      "replaceOrDeletePermission": [
+        "presenter",
+        "moderator"
+      ]
+    }
+  ]
+}

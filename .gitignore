@@ -7,3 +7,5 @@ gdrive-service-account.json
 *.local
 
 /build/
+plugins/*/node_modules/
+plugins/*/dist/

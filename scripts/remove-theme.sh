@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 readonly INSTALL_ROOT="/etc/bigbluebutton/edura-theme"
 readonly WEB_ROOT="/var/www/bigbluebutton-default/site"
+readonly PLUGINS_WEB_ROOT="/var/www/bigbluebutton-default/assets/plugins"
 readonly HTML5_CONFIG="/etc/bigbluebutton/bbb-html5.yml"
 readonly WEB_CONFIG="/etc/bigbluebutton/bbb-web.properties"
 readonly HTML5_LOCALE="/usr/share/bigbluebutton/html5-client/locales/vi_VN.json"
@@ -14,6 +15,7 @@ readonly NGINX_CONFIG="/etc/bigbluebutton/nginx/edura-branding.nginx"
 readonly APPLY_CONFIG="/etc/bigbluebutton/bbb-conf/apply-config.sh"
 readonly STATE_FILE="${INSTALL_ROOT}/previous-config.json"
 readonly DEFAULT_PRESENTATION_STATE="${INSTALL_ROOT}/previous-default-presentation.json"
+readonly PLUGIN_MANIFESTS_STATE="${INSTALL_ROOT}/previous-plugin-manifests.json"
 readonly PLAYBACK_ROOT="/var/bigbluebutton/playback/presentation/2.3"
 readonly PLAYBACK_INDEX="${PLAYBACK_ROOT}/index.html"
 readonly PLAYBACK_STATE="${INSTALL_ROOT}/previous-playback.json"
@@ -278,10 +280,67 @@ path.write_text(content, encoding="utf-8")
 PY
 }
 
+restore_plugin_manifests() {
+    local key="pluginManifests"
+
+    [[ -f "${WEB_CONFIG}" ]] || return
+
+    python3 - "${WEB_CONFIG}" "${PLUGIN_MANIFESTS_STATE}" "${key}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+web_config = Path(sys.argv[1])
+state_path = Path(sys.argv[2])
+key = sys.argv[3]
+suffixes = (
+    "/plugins/screenshare-annotation/manifest.json",
+    "/branding/plugins/screenshare-annotation/manifest.json",
+)
+lines = web_config.read_text(encoding="utf-8").splitlines()
+
+if state_path.is_file():
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    updated = []
+    restored = False
+    for line in lines:
+        current_key = line.split("=", 1)[0]
+        if current_key != key:
+            updated.append(line)
+            continue
+        if state.get("present") and not restored:
+            updated.append(f"{key}={state.get('value', '')}")
+            restored = True
+    if state.get("present") and not restored:
+        updated.append(f"{key}={state.get('value', '')}")
+    web_config.write_text("\n".join(updated) + ("\n" if updated else ""), encoding="utf-8")
+else:
+    updated = []
+    for line in lines:
+        current_key, sep, value = line.partition("=")
+        if not sep or current_key != key:
+            updated.append(line)
+            continue
+        try:
+            parsed = json.loads(value.strip())
+            if isinstance(parsed, list):
+                remaining = [
+                    item for item in parsed
+                    if not (isinstance(item, dict) and str(item.get("url", "")).endswith(suffixes))
+                ]
+                if remaining:
+                    updated.append(f"{key}={json.dumps(remaining, separators=(',', ':'))}")
+        except json.JSONDecodeError:
+            updated.append(line)
+    web_config.write_text("\n".join(updated) + ("\n" if updated else ""), encoding="utf-8")
+PY
+}
+
 if [[ -f "${STATE_FILE}" ]]; then
     restore_html5_config
     restore_web_config
     restore_default_presentation
+    restore_plugin_manifests
 else
     if [[ -f "${HTML5_CONFIG}" ]]; then
         yq eval --inplace '
@@ -302,6 +361,7 @@ else
             -e '/^defaultWelcomeMessage=/d' \
             -e '/^defaultWelcomeMessageFooter=/d' \
             "${WEB_CONFIG}"
+        restore_plugin_manifests
     fi
 fi
 
@@ -337,6 +397,10 @@ if start_index >= 0 and end_index >= start_index:
 PY
 fi
 
+rm -rf "${PLUGINS_WEB_ROOT}/screenshare-annotation"
+rmdir "${PLUGINS_WEB_ROOT}" 2>/dev/null || true
+rm -rf "${WEB_ROOT}/plugins/screenshare-annotation"
+rmdir "${WEB_ROOT}/plugins" 2>/dev/null || true
 rm -f \
     "${NGINX_CONFIG}" \
     "${WEB_ROOT}/custom.css" \

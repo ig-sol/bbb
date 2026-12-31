@@ -8,7 +8,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
 readonly INSTALL_ROOT="/etc/bigbluebutton/edura-theme"
 readonly INSTALLED_THEME_DIR="${INSTALL_ROOT}/theme"
+readonly INSTALLED_PLUGINS_DIR="${INSTALL_ROOT}/plugins"
 readonly WEB_ROOT="/var/www/bigbluebutton-default/site"
+readonly PLUGINS_WEB_ROOT="/var/www/bigbluebutton-default/assets/plugins"
 readonly HTML5_CONFIG="/etc/bigbluebutton/bbb-html5.yml"
 readonly WEB_CONFIG="/etc/bigbluebutton/bbb-web.properties"
 readonly LOCALE_FILE="/usr/share/bigbluebutton/html5-client/locales/vi_VN.json"
@@ -19,6 +21,8 @@ readonly NGINX_CONFIG="/etc/bigbluebutton/nginx/edura-branding.nginx"
 readonly APPLY_CONFIG="/etc/bigbluebutton/bbb-conf/apply-config.sh"
 readonly STATE_FILE="${INSTALL_ROOT}/previous-config.json"
 readonly DEFAULT_PRESENTATION_STATE="${INSTALL_ROOT}/previous-default-presentation.json"
+readonly PLUGIN_MANIFESTS_STATE="${INSTALL_ROOT}/previous-plugin-manifests.json"
+readonly ANNOTATION_ENABLED_STATE="${INSTALL_ROOT}/screenshare-annotation.enabled"
 readonly PLAYBACK_ROOT="/var/bigbluebutton/playback/presentation/2.3"
 readonly PLAYBACK_INDEX="${PLAYBACK_ROOT}/index.html"
 readonly PLAYBACK_STATE="${INSTALL_ROOT}/previous-playback.json"
@@ -31,9 +35,11 @@ readonly MARKER_END="# END EDURA BBB THEME"
 
 if [[ "${SCRIPT_DIR}" == "${INSTALL_ROOT}" ]]; then
     readonly SOURCE_THEME_DIR="${INSTALLED_THEME_DIR}"
+    readonly SOURCE_PLUGINS_DIR="${INSTALLED_PLUGINS_DIR}"
     readonly RUNNING_INSTALLED=true
 else
     readonly SOURCE_THEME_DIR="${REPO_ROOT}/theme"
+    readonly SOURCE_PLUGINS_DIR="${REPO_ROOT}/plugins-release"
     readonly RUNNING_INSTALLED=false
 fi
 
@@ -316,6 +322,158 @@ path.write_text("\n".join(updated) + "\n", encoding="utf-8")
 PY
 }
 
+capture_previous_plugin_manifests() {
+    [[ -f "${PLUGIN_MANIFESTS_STATE}" ]] && return
+
+    python3 - "${WEB_CONFIG}" "${PLUGIN_MANIFESTS_STATE}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+key = "pluginManifests"
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+value = None
+
+for line in lines:
+    current_key, separator, current_value = line.partition("=")
+    if separator and current_key == key:
+        value = current_value
+
+state = {
+    "present": value is not None,
+    "value": value,
+}
+Path(sys.argv[2]).write_text(
+    json.dumps(state, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+}
+
+install_screenshare_annotation_plugin() {
+    local plugin_src="${INSTALLED_PLUGINS_DIR}/screenshare-annotation"
+    local plugin_web_dir="${PLUGINS_WEB_ROOT}/screenshare-annotation"
+    local enabled="true"
+
+    [[ -f "${plugin_src}/KotoraScreenshareAnnotation.js" && -f "${plugin_src}/manifest.json" ]] || return 0
+
+    if [[ -n "${ENABLE_SCREENSHARE_ANNOTATION:-}" ]]; then
+        enabled="${ENABLE_SCREENSHARE_ANNOTATION}"
+    elif [[ -f "${ANNOTATION_ENABLED_STATE}" ]]; then
+        enabled="$(tr -d '[:space:]' <"${ANNOTATION_ENABLED_STATE}")"
+    fi
+
+    if [[ "${enabled}" != "true" && "${enabled}" != "false" ]]; then
+        fail "ENABLE_SCREENSHARE_ANNOTATION must be 'true' or 'false' (got: ${enabled})."
+    fi
+    printf '%s\n' "${enabled}" >"${ANNOTATION_ENABLED_STATE}"
+
+    install -d -m 0755 "${plugin_web_dir}"
+
+    env \
+    BBB_DOMAIN="${BBB_DOMAIN}" \
+    PLUGIN_ENABLED="${enabled}" \
+    python3 - "${plugin_src}" "${plugin_web_dir}" "${WEB_CONFIG}" <<'PY'
+import gzip
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+src_dir = Path(sys.argv[1])
+web_dir = Path(sys.argv[2])
+web_config = Path(sys.argv[3])
+domain = os.environ["BBB_DOMAIN"]
+enabled = os.environ["PLUGIN_ENABLED"] == "true"
+
+checksums_file = src_dir / "checksums.json"
+if checksums_file.is_file():
+    checksums = json.loads(checksums_file.read_text(encoding="utf-8"))
+    for name, expected in checksums.items():
+        actual = hashlib.sha256((src_dir / name).read_bytes()).hexdigest()
+        if actual != expected:
+            raise SystemExit(f"Checksum mismatch for plugin file: {name}")
+
+bundle_bytes = (src_dir / "KotoraScreenshareAnnotation.js").read_bytes()
+bundle_hash = hashlib.sha256(bundle_bytes).hexdigest()[:12]
+hashed_name = f"KotoraScreenshareAnnotation-{bundle_hash}.js"
+
+for existing in web_dir.glob("KotoraScreenshareAnnotation-*.js*"):
+    if existing.name not in (hashed_name, hashed_name + ".gz"):
+        existing.unlink()
+
+(web_dir / hashed_name).write_bytes(bundle_bytes)
+(web_dir / (hashed_name + ".gz")).write_bytes(
+    gzip.compress(bundle_bytes, compresslevel=5, mtime=0)
+)
+os.chmod(web_dir / hashed_name, 0o644)
+os.chmod(web_dir / (hashed_name + ".gz"), 0o644)
+
+license_file = src_dir / "KotoraScreenshareAnnotation.js.LICENSE.txt"
+if license_file.is_file():
+    license_dest = web_dir / "KotoraScreenshareAnnotation.js.LICENSE.txt"
+    license_dest.write_bytes(license_file.read_bytes())
+    os.chmod(license_dest, 0o644)
+
+manifest = json.loads((src_dir / "manifest.json").read_text(encoding="utf-8"))
+manifest["javascriptEntrypointUrl"] = (
+    f"https://{domain}/plugins/screenshare-annotation/{hashed_name}"
+)
+manifest_dest = web_dir / "manifest.json"
+manifest_dest.write_text(
+    json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+os.chmod(manifest_dest, 0o644)
+
+manifest_url = f"https://{domain}/plugins/screenshare-annotation/manifest.json"
+suffixes = (
+    "/plugins/screenshare-annotation/manifest.json",
+    "/branding/plugins/screenshare-annotation/manifest.json",
+)
+lines = web_config.read_text(encoding="utf-8").splitlines() if web_config.exists() else []
+existing_raw = None
+for line in lines:
+    key, sep, value = line.partition("=")
+    if sep and key == "pluginManifests":
+        existing_raw = value.strip()
+
+entries = []
+if existing_raw:
+    try:
+        parsed = json.loads(existing_raw)
+        if isinstance(parsed, list):
+            entries = [
+                item for item in parsed
+                if not (isinstance(item, dict) and str(item.get("url", "")).endswith(suffixes))
+            ]
+    except json.JSONDecodeError:
+        entries = []
+
+if enabled:
+    entries.append({"url": manifest_url})
+
+new_value = json.dumps(entries, separators=(",", ":")) if entries else ""
+updated = []
+seen = False
+for line in lines:
+    key, sep, _value = line.partition("=")
+    if sep and key == "pluginManifests":
+        seen = True
+        if new_value:
+            updated.append(f"pluginManifests={new_value}")
+    else:
+        updated.append(line)
+
+if not seen and new_value:
+    updated.append(f"pluginManifests={new_value}")
+
+web_config.write_text("\n".join(updated) + ("\n" if updated else ""), encoding="utf-8")
+PY
+}
+
 capture_previous_default_presentation() {
     [[ -f "${DEFAULT_PRESENTATION_STATE}" ]] && return
 
@@ -583,9 +741,14 @@ if [[ "${RUNNING_INSTALLED}" == false && -f "${INSTALL_ROOT}/install.py" ]]; the
         install -m 0644 "${SOURCE_THEME_DIR}/$file" "${INSTALLED_THEME_DIR}/$file"
     done
 fi
+if [[ "${RUNNING_INSTALLED}" == false && -d "${SOURCE_PLUGINS_DIR}/screenshare-annotation" ]]; then
+    install -d -m 0755 "${INSTALLED_PLUGINS_DIR}/screenshare-annotation"
+    install -m 0644 "${SOURCE_PLUGINS_DIR}/screenshare-annotation"/* "${INSTALLED_PLUGINS_DIR}/screenshare-annotation/"
+fi
 
 capture_previous_config
 capture_previous_default_presentation
+capture_previous_plugin_manifests
 capture_previous_playback
 capture_previous_locale
 capture_previous_html5_index
@@ -701,6 +864,7 @@ yq eval --inplace '
 ' "${HTML5_CONFIG}"
 
 update_web_properties
+install_screenshare_annotation_plugin
 if [[ -f "${INSTALL_ROOT}/install.py" ]]; then
     python3 "${INSTALL_ROOT}/install.py" "$(dirname "${HTML5_INDEX}")" "${WEB_ROOT}" "${INSTALL_ROOT}"
 else
